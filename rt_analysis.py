@@ -1,4 +1,12 @@
 # =============================================================================
+#                              DATA ROUTE
+# =============================================================================
+
+# Example 
+path = r'C:\Users\gonza\Documents\rt_analysis\synthetic_data.csv'
+
+
+# =============================================================================
 #                              LIBRARIES
 # =============================================================================
 import numpy as np
@@ -15,22 +23,33 @@ from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.contingency_tables import cochrans_q
 from itertools import combinations
 import os
+from scipy.special import logit
 
 # =============================================================================
 #                              PLOT STYLE
 # =============================================================================
 plt.rcParams.update({
+    'text.usetex': False,
     'font.family': 'serif',
-    'font.size': 14,
+    'font.serif': ['Times New Roman', 'Times', 'DejaVu Serif'],
+    'mathtext.fontset': 'stix',
+    'font.size': 10,
+    'axes.linewidth': 1.5,
+    'xtick.major.width': 1.5,
+    'ytick.major.width': 1.5,
+    'lines.linewidth': 2.0,
     'axes.spines.top': False,
     'axes.spines.right': False,
     'axes.grid': True,
     'grid.alpha': 0.3,
     'grid.linestyle': '--',
-    'figure.autolayout': True
+    'figure.autolayout': True,
+    'pdf.fonttype': 42,
+    'savefig.bbox': 'tight',
 })
-sns.set_palette("Set1")
-COLORS = sns.color_palette("Set1")
+
+COLORS = ['#E06666', '#4A90E2', '#5B8C5A', '#222222', '#D9D9D9', '#CC3311']
+sns.set_palette(COLORS)
 OUT = os.getcwd()
 
 # =============================================================================
@@ -85,7 +104,6 @@ exponnorm_trunc = exponnorm_trunc_gen(name='exponnorm_trunc')
 # =============================================================================
 #                         DATA LOADING & PREPROCESSING
 # =============================================================================
-path = r'C:\Users\gonza\Documents\rt_analysis\synthetic_data.csv'
 df = pd.read_csv(path, index_col='id')
 
 df_rt = df[df['rt'] > 0].copy()
@@ -105,6 +123,27 @@ df_matrix = df.reset_index().pivot(index='id', columns='stimulus', values='succe
 #                     ERROR DISTRIBUTION: BETA-BINOMIAL FIT
 # =============================================================================
 print("\n>>> Error distribution")
+freq = errors_by_child.value_counts().sort_index()
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))
+ax1.bar(freq.index, freq.values,
+        color=COLORS[4], edgecolor=COLORS[3], linewidth=0.5, zorder=2)
+ax1.set_xlabel('Number of errors')
+ax1.set_ylabel('Number of children')
+ax2.boxplot(errors_by_child.values, vert=False,
+            patch_artist=True,
+            boxprops=dict(facecolor=COLORS[4], color=COLORS[3]),
+            medianprops=dict(color=COLORS[0], linewidth=2),
+            whiskerprops=dict(color=COLORS[3]),
+            capprops=dict(color=COLORS[3]),
+            flierprops=dict(marker='o', markerfacecolor='none',
+                            markeredgecolor=COLORS[3], markersize=4))
+ax2.set_xlabel('Number of errors')
+ax2.set_ylim(0.7, 1.3)
+ax2.set_yticks([])
+plt.show()
+# plt.savefig(os.path.join(OUT, 'error_dist.pdf'), format='pdf', bbox_inches='tight')
+# plt.close()
 
 errors_filter = errors_by_child[errors_by_child < 20]
 N_ERR = len(errors_filter)
@@ -151,26 +190,24 @@ print(f"    95% CI  a: [{ci_a[0]:.4f}, {ci_a[1]:.4f}]  (point est: {a_bb:.4f})")
 print(f"    95% CI  b: [{ci_b[0]:.4f}, {ci_b[1]:.4f}]  (point est: {b_bb:.4f})")
 
 # --- Plots ---
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(18, 7))
-
-ax1.bar(vals, obs_counts, color=COLORS[1], edgecolor='k', label='Observed', zorder=2)
-ax1.plot(vals, exp_counts, '.-', color=COLORS[0], lw=2, markersize=10, label='Beta-Binomial fit', zorder=3)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))   # antes (18, 7)
+ax1.bar(vals, obs_counts, color=COLORS[4], edgecolor='k', label='Observed', zorder=2)
+ax1.plot(vals, exp_counts, '.-', color=COLORS[3], lw=2, markersize=10, label='Beta-Binomial fit', zorder=3)
 ax1.set_xticks(np.arange(0, len(vals), 4))
 ax1.set_xticklabels(np.arange(0, len(vals), 4))
 ax1.set_xlabel('Number of errors')
 ax1.set_ylabel('Frequency')
 ax1.legend()
-
 st.probplot(errors_filter, sparams=(n_bb, a_bb, b_bb, 0), dist=st.betabinom, plot=ax2, rvalue=True)
-ax2.get_lines()[0].set(color=COLORS[1], markerfacecolor='none')
-ax2.get_lines()[1].set(color=COLORS[0], linewidth=2)
+ax2.get_lines()[0].set(color=COLORS[0], markerfacecolor='none')
+ax2.get_lines()[1].set(color=COLORS[3], linewidth=2)
 ax2.set_xlabel('Theoretical Quantiles')
 ax2.set_ylabel('Observed Errors')
 ax2.set_title('')
-
 plt.tight_layout()
-plt.savefig(os.path.join(OUT, 'error_fit.pdf'), format='pdf', bbox_inches='tight')
-plt.close()
+plt.show()
+#plt.savefig(os.path.join(OUT, 'error_fit.pdf'), format='pdf', bbox_inches='tight')
+#plt.close()
 
 # =============================================================================
 #                 LATENT PROFILE ANALYSIS (LPA) ON RT PARAMETERS
@@ -185,35 +222,70 @@ def fit_exgauss(group):
         return pd.Series({'mu': np.nan, 'sigma': np.nan, 'tau': np.nan})
 
 X_params = df_rt.groupby('id').apply(fit_exgauss).dropna()
+X_params['pi'] = logit((a_bb + errors_by_child) / (a_bb + b_bb + N_TRIALS))
 
 scaler = StandardScaler()
 X_scaled = scaler.fit_transform(X_params)
 
-# --- BIC curve ---
+# --- AICc curve ---
+def aicc(gmm, X):
+    n = X.shape[0]
+    k = gmm._n_parameters()
+    ll = gmm.score(X) * n  # log-likelihood total
+    aic = 2 * k - 2 * ll
+    return aic + (2 * k * (k + 1)) / (n - k - 1)
+
 n_range = range(1, 7)
-bics = []
+aiccs = []
 for n in n_range:
     gmm = GaussianMixture(n_components=n, covariance_type='full',
-                          random_state=123, max_iter=1000, tol=1e-9)
-    bics.append(gmm.fit(X_scaled).bic(X_scaled))
+                          random_state=123, max_iter=3000, tol=1e-12).fit(X_scaled)
+    aiccs.append(aicc(gmm, X_scaled))
 
-plt.figure(figsize=(10, 6))
-plt.plot(n_range, bics, marker='o', color=COLORS[1], lw=2)
-plt.xlabel('Number of profiles')
-plt.ylabel('BIC')
-plt.xticks(n_range)
-plt.savefig(os.path.join(OUT, 'bics.pdf'), format='pdf', bbox_inches='tight')
-plt.close()
+fig, ax = plt.subplots(figsize=(6.5, 4))
+ax.plot(n_range, aiccs, marker='o', color=COLORS[1], lw=2)
+ax.set_xlabel('Number of profiles')
+ax.set_ylabel('AICc')
+ax.set_xticks(n_range)
+plt.show()
+# plt.savefig(os.path.join(OUT, 'aiccs.pdf'), format='pdf', bbox_inches='tight')
+# plt.close()
+
+# --- Shapiro tests ---
+BEST_N = 2
+lpa = GaussianMixture(n_components=BEST_N, covariance_type='full',
+                      random_state=123, max_iter=3000, tol=1e-12).fit(X_scaled)
+X_params['profile'] = lpa.predict(X_scaled)
+
+for p in range(BEST_N):
+    mask = X_params['profile'] == p
+    n_p = mask.sum()
+    pvals = {}
+    for var in ['mu', 'sigma', 'tau', 'pi']:
+        _, pv = st.shapiro(X_params.loc[mask, var])
+        pvals[var] = pv
+    print(f"{p:<10} {n_p:<6} {pvals['mu']:>10.4f} {pvals['sigma']:>10.4f} "
+          f"{pvals['tau']:>10.4f} {pvals['pi']:>10.4f}")
 
 # --- Best model ---
 BEST_N = 3
 lpa = GaussianMixture(n_components=BEST_N, covariance_type='full',
-                      random_state=123, max_iter=1000, tol=1e-9).fit(X_scaled)
+                      random_state=123, max_iter=3000, tol=1e-12).fit(X_scaled)
 X_params['profile'] = lpa.predict(X_scaled)
+
+for p in range(BEST_N):
+    mask = X_params['profile'] == p
+    n_p = mask.sum()
+    pvals = {}
+    for var in ['mu', 'sigma', 'tau', 'pi']:
+        _, pv = st.shapiro(X_params.loc[mask, var])
+        pvals[var] = pv
+    print(f"{p:<10} {n_p:<6} {pvals['mu']:>10.4f} {pvals['sigma']:>10.4f} "
+          f"{pvals['tau']:>10.4f} {pvals['pi']:>10.4f}")
 
 # --- Monte Carlo CIs for GMM means (in original scale) ---
 print(f"    Computing {N_SIM} MC bootstrap CIs for GMM profile means...")
-param_names = ['mu', 'sigma', 'tau']
+param_names = ['mu', 'sigma', 'tau', 'pi']
 boot_means = {p: {param: [] for param in param_names} for p in range(BEST_N)}
 
 rng = np.random.default_rng(42)
@@ -222,7 +294,7 @@ for _ in range(N_SIM):
     X_boot = X_scaled[idx]
     try:
         gmm_boot = GaussianMixture(n_components=BEST_N, covariance_type='full',
-                                   random_state=123, max_iter=500, tol=1e-6).fit(X_boot)
+                                   random_state=123, max_iter=3000, tol=1e-12).fit(X_boot)
         # Recover original-scale means
         means_orig = scaler.inverse_transform(gmm_boot.means_)
         # Match components by proximity to original means (avoid label switching)
@@ -248,15 +320,16 @@ for p in range(BEST_N):
 
 # --- Profile plot ---
 counts_pct = X_params['profile'].value_counts(normalize=True) * 100
-legend_labels = {i: f'Profile {i} ({counts_pct[i]:.1f}%)' for i in range(BEST_N)}
+legend_labels = {i: f'Profile {chr(65 + i)} ({counts_pct[i]:.1f}%)' for i in range(BEST_N)}
+#legend_labels = {i: f'Profile {i} ({counts_pct[i]:.1f}%)' for i in range(BEST_N)}
 
-X_scaled_df = pd.DataFrame(X_scaled, columns=[r'$\mu$', r'$\sigma$', r'$\tau$'], index=X_params.index)
+X_scaled_df = pd.DataFrame(X_scaled, columns=[r'$\mu$', r'$\sigma$', r'$\tau$', r'$\mathrm{logit}(\pi)$'], index=X_params.index)
 X_scaled_df['profile'] = X_params['profile']
 df_melt = X_scaled_df.melt(id_vars='profile', var_name='Parameter', value_name='Z-score')
 
 g = sns.catplot(data=df_melt, x='profile', y='Z-score', col='Parameter',
-                kind='box', palette='Set1', height=5, aspect=0.7,
-                showfliers=False, linewidth=1.2, width=0.6,
+                kind='box', palette=COLORS[:BEST_N], height=4, aspect=0.65,
+                showfliers=False, linewidth=1.5, width=0.6,
                 medianprops={'color': 'black', 'linewidth': 1.5})
 g.set_titles("{col_name}")
 g.set_axis_labels("", "Z-score")
@@ -266,8 +339,12 @@ legend_elements = [Line2D([0], [0], color=COLORS[i], lw=4, label=legend_labels[i
 g.fig.legend(handles=legend_elements, loc='lower center', bbox_to_anchor=(0.5, -0.05),
              ncol=BEST_N, frameon=False)
 plt.subplots_adjust(bottom=0.15)
-plt.savefig(os.path.join(OUT, 'param_profiles.pdf'), format='pdf', bbox_inches='tight')
-plt.close()
+for ax in g.axes.flat:
+    ax.set_xticks([0, 1, 2])
+    ax.set_xticklabels(['A', 'B', 'C'])
+plt.show()
+# plt.savefig(os.path.join(OUT, 'param_profiles.pdf'), format='pdf', bbox_inches='tight')
+# plt.close()
 
 # =============================================================================
 #                     RANDOMNESS & ITEM DIFFICULTY
@@ -290,38 +367,40 @@ df_runs.loc[mask_valid, 'p_value_adj'] = pvals_corr
 df_runs['conclusion'] = 'Constant'
 df_runs.loc[mask_valid, 'conclusion'] = np.where(reject, 'Non-random', 'Random')
 
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(18, 7))
-
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))
 sns.ecdfplot(df_runs['p_value_adj'].dropna(), color=COLORS[1], lw=2, ax=ax1)
-ax1.axvline(0.05, color=COLORS[0], linestyle='--', alpha=0.5)
+ax1.axvline(0.05, color=COLORS[0], linestyle='--', alpha=0.7)
 ax1.set_xlabel('Adjusted p-value')
 ax1.set_ylabel('Cumulative proportion')
-
 summary = df_runs['conclusion'].value_counts()
 order = ['Random', 'Non-random', 'Constant']
 bars = ax2.bar(order, [summary.get(c, 0) for c in order],
-               color=COLORS[1], edgecolor='black', zorder=3)
+               color=COLORS[4], edgecolor=COLORS[3], lw=0.8, zorder=3)
 ax2.set_ylabel('Number of individuals')
 for bar in bars:
     h = bar.get_height()
-    ax2.text(bar.get_x() + bar.get_width() / 2, h + 0.5, str(int(h)), ha='center', va='bottom')
-
-plt.tight_layout()
-plt.savefig(os.path.join(OUT, 'runs.pdf'), format='pdf', bbox_inches='tight')
-plt.close()
+    ax2.text(bar.get_x() + bar.get_width() / 2, h + 0.5, str(int(h)),
+             ha='center', va='bottom')
+plt.show()
+# plt.savefig(os.path.join(OUT, 'runs.pdf'), format='pdf', bbox_inches='tight')
+# plt.close()
 
 # --- Item difficulty ---
 matrix_clean = df_matrix.dropna(axis=1)
 item_diff = 1 - matrix_clean.mean(axis=0)
 
-plt.figure(figsize=(10, 6))
-plt.scatter(range(len(item_diff)), item_diff, color=COLORS[1], s=40, edgecolor='k', label='Item difficulty')
-plt.axhline(item_diff.mean(), color=COLORS[0], linestyle='--', lw=2, label='Global mean')
-plt.xlabel('Stimulus order')
-plt.ylabel('Error proportion')
-plt.legend()
-plt.savefig(os.path.join(OUT, 'itemmap.pdf'), format='pdf', bbox_inches='tight')
-plt.close()
+fig, ax = plt.subplots(figsize=(6.5, 4))
+ax.scatter(range(len(item_diff)), item_diff,
+           color=COLORS[1], s=30, edgecolor=COLORS[3], linewidths=0.5,
+           label='Item difficulty')
+ax.axhline(item_diff.mean(), color=COLORS[0], linestyle='--', lw=1.5,
+           label='Global mean')
+ax.set_xlabel('Stimulus order')
+ax.set_ylabel('Error proportion')
+ax.legend()
+plt.show()
+# plt.savefig(os.path.join(OUT, 'itemmap.pdf'), format='pdf', bbox_inches='tight')
+# plt.close()
 
 res_cochran = cochrans_q(matrix_clean)
 eta_sq = res_cochran.statistic / (matrix_clean.shape[0] * (matrix_clean.shape[1] - 1))
@@ -333,40 +412,46 @@ print(f"    Cochran's Q={res_cochran.statistic:.2f}, p={res_cochran.pvalue:.4e},
 print("\n>>> Final comparative")
 
 df_final = X_params.copy()
-df_final['total_errors'] = errors_by_child
 df_final = df_final.join(df_runs[['conclusion']])
 
-print("\nKendall correlations:")
-print(df_final[['mu', 'sigma', 'tau', 'total_errors']].corr(method='kendall'))
-
 print("\nProfile summary:")
-print(df_final.groupby('profile')[['mu', 'sigma', 'tau', 'total_errors']].mean().round(3))
+print(df_final.groupby('profile')[['mu', 'sigma', 'tau', 'pi']].mean().round(3))
 
 # --- Kruskal-Wallis: errors by profile ---
-groups = [df_final[df_final['profile'] == i]['total_errors'] for i in range(BEST_N)]
-h_stat, p_kw = st.kruskal(*groups)
-n_total = len(df_final)
-epsilon_sq = h_stat / ((n_total ** 2 - 1) / (n_total + 1))
-print(f"\nKruskal-Wallis: H={h_stat:.4f}, p={p_kw:.4e}, ε²={epsilon_sq:.4f}")
+print("\nKruskal-Wallis tests by variable:")
+print(f"{'Variable':<10} {'H':>10} {'p-value':>12} {'η²':>8}")
+print("-" * 42)
+
+for var in ['mu', 'sigma', 'tau', 'pi']:
+    groups = [df_final.loc[df_final['profile'] == i, var] for i in range(BEST_N)]
+    h_stat, p_kw = st.kruskal(*groups)
+    eta_sq = h_stat / (len(df_final) - 1)
+    print(f"{var:<10} {h_stat:>10.4f} {p_kw:>12.4e} {eta_sq:>8.4f}")
 
 # --- Post-hoc Mann-Whitney with FDR ---
 pairs = list(combinations(sorted(df_final['profile'].unique()), 2))
-p_values, statistics = [], []
-for p1, p2 in pairs:
-    stat, p = st.mannwhitneyu(df_final[df_final['profile'] == p1]['total_errors'],
-                               df_final[df_final['profile'] == p2]['total_errors'],
-                               alternative='two-sided')
-    statistics.append(stat)
-    p_values.append(p)
 
-_, pvals_corr, _, _ = multipletests(p_values, alpha=0.05, method='fdr_bh')
-df_posthoc = pd.DataFrame({
-    'Comparison': [f'Profile {p1} vs {p2}' for p1, p2 in pairs],
-    'Statistic': statistics,
-    'p-value (FDR)': pvals_corr
-})
-print("\nPost-hoc Mann-Whitney U (FDR corrected):")
-print(df_posthoc.to_string(index=False))
+for var in ['mu', 'sigma', 'tau', 'pi']:
+    p_values, statistics, rb_values = [], [], []
+    for p1, p2 in pairs:
+        g1 = df_final.loc[df_final['profile'] == p1, var]
+        g2 = df_final.loc[df_final['profile'] == p2, var]
+        stat, p = st.mannwhitneyu(g1, g2, alternative='two-sided')
+        # Rank biserial correlation
+        n1, n2 = len(g1), len(g2)
+        rb = 1 - (2 * stat) / (n1 * n2)
+        statistics.append(stat)
+        p_values.append(p)
+        rb_values.append(rb)
+
+    _, pvals_corr, _, _ = multipletests(p_values, alpha=0.05, method='fdr_bh')
+
+    print(f"\n--- {var} ---")
+    print(f"{'Comparison':<22} {'U':>10} {'p (FDR)':>12} {'Rank Biserial':>14}")
+    print("-" * 60)
+    for i, (p1, p2) in enumerate(pairs):
+        print(f"Profile {p1} vs {p2}      {statistics[i]:>10.1f} "
+              f"{pvals_corr[i]:>12.4e} {rb_values[i]:>14.3f}")
 
 # --- Chi-square: profiles vs. randomness ---
 contingency = pd.crosstab(df_final['profile'], df_final['conclusion'])
@@ -381,3 +466,88 @@ v_cramer = np.sqrt(phi2_corr / min(k_corr - 1, r_corr - 1))
 
 print(f"\nChi-square (profiles vs. randomness): χ²={chi2:.4f}, df={dof}, p={p:.4f}, V={v_cramer:.4f}")
 print("\n>>> Analysis complete.")
+
+# =============================================================================
+#                          LINEAR REGRESSION
+# =============================================================================
+import statsmodels.api as sm
+from statsmodels.stats.diagnostic import het_breuschpagan
+from statsmodels.stats.diagnostic import linear_reset
+from statsmodels.stats.stattools import durbin_watson
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+from scipy.stats import pearsonr
+
+
+X = X_params[['mu', 'sigma', 'tau']]
+X = sm.add_constant(X)
+y = X_params['pi']
+
+model = sm.OLS(y, X)
+results = model.fit()
+
+print(results.summary().tables[1])
+print(f"\nR-squared (R2): {results.rsquared:.4f}")
+print(f"Adjusted R-squared: {results.rsquared_adj:.4f}")
+print(f"F-statistic: {results.fvalue:.2f} (p-value: {results.f_pvalue:.4e})")
+
+residuals = results.resid
+fitted_values = results.fittedvalues
+
+sw_stat, sw_p = st.shapiro(residuals)
+print(f"Normality of Residuals (Shapiro-Wilk): W = {sw_stat:.4f}, p-value = {sw_p:.4f}")
+
+bp_stat, bp_p, _, _ = het_breuschpagan(residuals, X)
+print(f"Homoscedasticity (Breusch-Pagan): LM = {bp_stat:.4f}, p-value = {bp_p:.4f}")
+
+reset_results = linear_reset(results, power=2)
+print(f"Estadístico F: {float(reset_results.statistic):.4f}, p-valor: {float(reset_results.pvalue):.4f}")
+
+dw_stat = durbin_watson(residuals)
+print(f"Independence of Errors (Durbin-Watson): DW = {dw_stat:.4f}")
+
+vif = pd.DataFrame({
+    'Variable': ['mu', 'sigma', 'tau'],
+    'VIF': [variance_inflation_factor(X.values, i+1) for i in range(3)]  # i+1 para saltar la constante
+})
+print(vif)
+
+fig, axs = plt.subplots(2, 2, figsize=(12, 9))
+
+axs[0, 0].scatter(fitted_values, residuals,
+                  color=COLORS[1], alpha=0.6, edgecolors='none', s=20)
+axs[0, 0].axhline(0, color=COLORS[3], linestyle='--', linewidth=1.2)
+axs[0, 0].set_xlabel('Fitted values')
+axs[0, 0].set_ylabel('Residuals')
+
+qq = sm.qqplot(residuals, line='s', ax=axs[0, 1],
+               markerfacecolor='none', markeredgecolor=COLORS[0], alpha=0.8)
+axs[0, 1].get_lines()[1].set(color=COLORS[3], linewidth=1.5)
+xy = axs[0, 1].get_lines()[0].get_xydata()
+r, _ = pearsonr(xy[:, 0], xy[:, 1])
+axs[0, 1].text(0.65, 0.05, f'$R^2 = {r**2:.4f}$',
+               transform=axs[0, 1].transAxes)
+
+axs[1, 0].hist(residuals, bins=15, density=True,
+               color=COLORS[4], edgecolor=COLORS[3], linewidth=0.5,
+               rwidth=0.9, label='Residuals')
+x_axis = np.linspace(*axs[1, 0].get_xlim(), 100)
+axs[1, 0].plot(x_axis, st.norm.pdf(x_axis, np.mean(residuals), np.std(residuals)),
+               color=COLORS[0], linewidth=2, label='Normal fit')
+axs[1, 0].set_xlabel('Residuals')
+axs[1, 0].set_ylabel('Density')
+axs[1, 0].legend()
+
+standardized_residuals = np.sqrt(np.abs(residuals / np.std(residuals)))
+axs[1, 1].scatter(fitted_values, standardized_residuals,
+                  color=COLORS[1], alpha=0.6, edgecolors='none', s=20)
+axs[1, 1].set_xlabel('Fitted values')
+axs[1, 1].set_ylabel(r'$\sqrt{|\mathrm{Standardised\ residuals}|}$')
+
+# Etiquetas de panel
+for ax, label in zip(axs.flat, ['(a)', '(b)', '(c)', '(d)']):
+    ax.text(-0.08, 1.04, label, transform=ax.transAxes,
+            fontsize=10, fontweight='bold', va='bottom', ha='left')
+
+plt.show()
+#plt.savefig(os.path.join(OUT, 'linreg.pdf'), format='pdf', bbox_inches='tight')
+#plt.close()
